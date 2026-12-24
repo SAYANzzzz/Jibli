@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from .auth import get_current_user, require_admin
 from .supabase_client import get_supabase_admin
+from .query_pages import all_rows
 from .quotes import has_verified_quote
 
 class PaymentRoute(APIRoute):
@@ -135,7 +136,7 @@ def submit_reference(payment_id: UUID, payload: ReferenceIn, user: dict = Depend
 
 @router.get("/admin/payments")
 def admin_payments(_: dict = Depends(require_admin)):
-    return {"payments": get_supabase_admin().table("d17_orders").select("*").order("created_at", desc=True).execute().data}
+    return {"payments": all_rows(get_supabase_admin().table("d17_orders").select("*").order("created_at", desc=True).order("id", desc=True))}
 
 
 @router.patch("/admin/payments/{payment_id}")

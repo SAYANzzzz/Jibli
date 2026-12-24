@@ -4,8 +4,9 @@ import { useDashboardRefresh } from "../useDashboardRefresh";
 import type { CustomerRequest } from "../customerRequests";
 import { requestWhatsappUrl } from "../customerRequests";
 import { useTranslation } from "../i18n/useTranslation";
+import type { InboxSource } from "./AdminInbox";
 
-export default function CustomerRequests({ admin = false, refreshKey = 0 }: { admin?: boolean; refreshKey?: number }) {
+export default function CustomerRequests({ admin = false, refreshKey = 0, onSnapshot }: { admin?: boolean; refreshKey?: number; onSnapshot?: (source: InboxSource<CustomerRequest>) => void }) {
   const { language } = useTranslation();
   const title = admin ? "Website & WhatsApp requests" : language === "fr" ? "Mes demandes" : language === "ar" ? "طلباتي" : "My requests";
   const endpoint = admin ? "/admin/requests" : "/requests";
@@ -17,6 +18,7 @@ export default function CustomerRequests({ admin = false, refreshKey = 0 }: { ad
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [manual, setManual] = useState({ customer_name: "", phone: "", title: "WhatsApp enquiry", details: "" });
   const [manualId, setManualId] = useState(() => crypto.randomUUID());
+  useEffect(() => { onSnapshot?.({ rows, loading, error }); }, [onSnapshot, rows, loading, error]);
   const refresh = useCallback(async () => {
     try {
       const response = await apiFetch(endpoint);

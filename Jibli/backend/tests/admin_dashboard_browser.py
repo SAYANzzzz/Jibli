@@ -21,6 +21,8 @@ orders = [{'id': str(uuid4()), 'status': 'delivered' if i == 12 else 'ordered', 
 payments = [{'id': str(uuid4()), 'title': f'Digital order {i}', 'kind': 'invitation' if i == 0 else 'gift_card', 'amount': 15, 'phone': '92123456', 'details': '', 'authorization': f'00000{i}', 'status': status, 'delivery': 'Saved delivery code' if status == 'processing' else '', 'review_note': '', 'created_at': '2026-10-10T12:00:00Z'} for i, status in enumerate(['pending_verification', 'processing', 'delivered'])]
 requests = {'orders': 0, 'payments': 0}
 submission = {'count': 0, 'interrupt': False, 'items': []}
+enquiries = [{'id': str(uuid4()), 'kind': 'gaming', 'source': 'website', 'customer_name': 'Gaming customer', 'phone': '+21692123456', 'title': 'Gaming enquiry', 'details': 'Valorant package', 'status': 'new_request', 'created_at': '2026-10-20T12:00:00Z'}]
+failures = {'orders': False, 'requests': False}
 
 def handle(route):
     path = urlparse(route.request.url).path
@@ -29,11 +31,18 @@ def handle(route):
     elif path == '/api/me/profile': value = {'id': user['id'], 'role': 'admin'}
     elif path == '/api/admin/orders':
         requests['orders'] += 1
+        if failures['orders']:
+            route.fulfill(status=503, json={'detail': 'Orders temporarily unavailable'})
+            return
         value = {'orders': orders}
     elif path == '/api/admin/payments':
         requests['payments'] += 1
         value = {'payments': payments}
-    elif path in ('/api/requests', '/api/admin/requests'): value = {'requests': []}
+    elif path in ('/api/requests', '/api/admin/requests'):
+        if failures['requests']:
+            route.fulfill(status=503, json={'detail': 'Apply supabase/customer_requests.sql'})
+            return
+        value = {'requests': enquiries}
     elif path == '/api/quick-order/preview':
         value = {'supported': True, 'shop': 'aliexpress', 'name': 'Regression product', 'price': '10 USD'}
     elif path == '/api/quick-order/price':
@@ -72,6 +81,16 @@ with sync_playwright() as p:
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.goto(BASE + '/admin')
         expect(page.get_by_role('heading', level=1)).to_have_text('Admin dashboard')
+        inbox = page.locator('#admin-inbox')
+        expect(inbox).to_contain_text('17 matching records')
+        assert inbox.evaluate('(element) => element.getBoundingClientRect().top') < page.locator('#d17-review').evaluate('(element) => element.getBoundingClientRect().top')
+        inbox.get_by_label('Find any order or request').fill('#' + orders[-1]['id'][:8].upper())
+        expect(inbox.locator('article')).to_have_count(1)
+        expect(inbox).to_contain_text('Customer 12')
+        inbox.get_by_role('button',name='Clear inbox filters').click()
+        inbox.get_by_label('Order category').select_option('Enquiry')
+        expect(inbox).to_contain_text('Gaming customer')
+        inbox.get_by_role('button',name='Clear inbox filters').click()
         managed = page.locator('#admin-managed')
         expect(managed.locator('.managedOrderRow')).to_have_count(10)
         managed.get_by_role('button', name='Show more orders').click()
@@ -110,6 +129,9 @@ with sync_playwright() as p:
         before = requests.copy()
         page.evaluate('window.dispatchEvent(new Event("focus"))')
         expect(page.locator('#admin-new')).to_contain_text('Incoming customer')
+        inbox.get_by_label('Find any order or request').fill(incoming['id'][:8])
+        expect(inbox).to_contain_text('Incoming customer')
+        inbox.get_by_role('button',name='Clear inbox filters').click()
         expect(page.locator('#admin-waiting')).to_contain_text('Quoted customer')
         assert requests['orders'] > before['orders'] and requests['payments'] > before['payments']
         orders.remove(incoming)
@@ -124,6 +146,27 @@ with sync_playwright() as p:
         page.evaluate('scrollTo(0,0)')
         page.screenshot(path=str(ROOT.parent / f'artifacts/verification/admin-dashboard-{width}.png'))
         context.close()
+    # One unavailable section must not hide orders loaded by other sections.
+    context = browser.new_context(viewport={'width':390,'height':844})
+    context.add_init_script('localStorage.setItem(' + json.dumps('sb-' + project + '-auth-token') + ',' + json.dumps(json.dumps(session)) + '); localStorage.setItem("jibli_lang","en");')
+    for pattern in ['**/api/**', '**/auth/v1/**', '**/rest/v1/**']: context.route(pattern, handle)
+    page = context.new_page()
+    failures['requests'] = True
+    page.goto(BASE+'/admin')
+    inbox = page.locator('#admin-inbox')
+    expect(inbox).to_contain_text('Apply supabase/customer_requests.sql')
+    expect(inbox).to_contain_text('16 matching records')
+    expect(inbox).not_to_contain_text('No saved orders or requests yet.')
+    failures['orders'] = True
+    page.reload()
+    expect(page.locator('#admin-new')).to_contain_text('Orders temporarily unavailable')
+    expect(page.locator('#admin-new')).not_to_contain_text('No new requests')
+    failures['orders'] = False
+    failures['requests'] = False
+    page.evaluate('window.dispatchEvent(new Event("focus"))')
+    expect(inbox).to_contain_text('17 matching records')
+    expect(inbox.locator('[role=alert]')).to_have_count(0)
+    context.close()
     # Customer submission must persist before redirect, retain the locale, and
     # appear in the admin queue. A lost response must not replay the write.
     for interrupted in [False, True]:

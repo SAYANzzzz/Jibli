@@ -34,5 +34,7 @@ export function whatsappMessage(payment: PaymentOrder, customer = false) {
   return `https://wa.me/${phone}?text=${encodeURIComponent(message.filter(Boolean).join("\n"))}`;
 }
 export async function loadPayments(admin = false): Promise<PaymentOrder[]> {
-  return (await apiFetch(admin ? "/admin/payments" : "/payments")).payments;
+  const response = await apiFetch(admin ? "/admin/payments" : "/payments");
+  if (!Array.isArray(response.payments)) throw new Error("Could not load payments. Refresh to try again.");
+  return response.payments;
 }

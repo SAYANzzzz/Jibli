@@ -15,6 +15,7 @@ from .schemas import AdminOrderUpdateIn, CartRequestIn, PreviewRequest, ProfileU
 from .supabase_client import get_supabase_admin
 from .quotes import quote_marker
 from .customer_requests import router as customer_requests_router
+from .query_pages import all_rows, related_rows
 
 settings = get_settings()
 
@@ -268,15 +269,13 @@ def list_orders(user: dict = Depends(get_current_user)) -> dict:
 @app.get("/admin/orders")
 def list_all_orders(_: dict = Depends(require_admin)) -> dict:
   supabase = get_supabase_admin()
-  orders = (
+  order_rows = all_rows(
     supabase
     .table("orders")
     .select("*")
     .order("created_at", desc=True)
-    .execute()
+    .order("id", desc=True)
   )
-
-  order_rows = orders.data or []
   cart_ids = [order["cart_id"] for order in order_rows if order.get("cart_id")]
   user_ids = [order["user_id"] for order in order_rows if order.get("user_id")]
   order_ids = [order["id"] for order in order_rows if order.get("id")]
@@ -285,41 +284,15 @@ def list_all_orders(_: dict = Depends(require_admin)) -> dict:
   events_by_order_id = {}
 
   if cart_ids:
-    items = (
-      supabase
-      .table("cart_items")
-      .select("*")
-      .in_("cart_id", cart_ids)
-      .order("created_at", desc=False)
-      .execute()
-    )
-
-    for item in items.data or []:
+    for item in related_rows(supabase, "cart_items", "cart_id", cart_ids):
       items_by_cart_id.setdefault(item["cart_id"], []).append(item)
 
   if user_ids:
-    profiles = (
-      supabase
-      .table("profiles")
-      .select("id, email, full_name, phone, city")
-      .in_("id", user_ids)
-      .execute()
-    )
-
-    for profile in profiles.data or []:
+    for profile in related_rows(supabase, "profiles", "id", user_ids, "id, email, full_name, phone, city"):
       profiles_by_user_id[profile["id"]] = profile
 
   if order_ids:
-    events = (
-      supabase
-      .table("order_events")
-      .select("*")
-      .in_("order_id", order_ids)
-      .order("created_at", desc=False)
-      .execute()
-    )
-
-    for event in events.data or []:
+    for event in related_rows(supabase, "order_events", "order_id", order_ids):
       events_by_order_id.setdefault(event["order_id"], []).append(event)
 
   for order in order_rows:

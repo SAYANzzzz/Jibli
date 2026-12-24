@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from .auth import get_current_user, require_admin
 from .supabase_client import get_supabase_admin
+from .query_pages import all_rows
 
 
 class RequestRoute(APIRoute):
@@ -22,6 +23,8 @@ class RequestRoute(APIRoute):
                 return await handler(request)
             except APIError as error:
                 if error.code in ('42P01', 'PGRST205'):
+                    if request.url.path.startswith('/admin/'):
+                        raise HTTPException(503, 'Website & WhatsApp requests need database setup: apply supabase/customer_requests.sql in the Jibli database. Product orders and D17 payments are separate and remain available.') from error
                     raise HTTPException(503, 'Request saving is temporarily unavailable. Your selection has been kept; please try again later.') from error
                 raise
             except RequestError as error:
@@ -89,7 +92,7 @@ def my_requests(user: dict = Depends(get_current_user)):
 
 @router.get('/admin/requests')
 def admin_requests(_: dict = Depends(require_admin)):
-    return {'requests': get_supabase_admin().table('customer_requests').select('*').order('created_at', desc=True).execute().data}
+    return {'requests': all_rows(get_supabase_admin().table('customer_requests').select('*').order('created_at', desc=True).order('id', desc=True))}
 
 
 @router.post('/admin/requests')

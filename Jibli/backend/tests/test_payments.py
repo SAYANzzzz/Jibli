@@ -17,9 +17,17 @@ class Query:
     def __init__(self, db, table):
         self.db, self.name, self.filters = db, table, []
         self.operation, self.values = "select", None
+        self.bounds = None
 
     def select(self, *_): return self
     def order(self, *_, **__): return self
+    def range(self, start, end):
+        self.bounds = (start, end)
+        return self
+
+    def in_(self, field, values):
+        self.filters.append((field, set(values)))
+        return self
     def eq(self, field, value):
         self.filters.append((field, value))
         return self
@@ -40,12 +48,14 @@ class Query:
             row = {"status": "pending_payment", "authorization": None, "delivery": "", "review_note": "", **self.values}
             table.append(row)
             return SimpleNamespace(data=[copy.deepcopy(row)])
-        rows = [row for row in table if all(row.get(key) == value for key, value in self.filters)]
+        rows = [row for row in table if all(row.get(key) in value if isinstance(value, set) else row.get(key) == value for key, value in self.filters)]
         if self.operation == "update":
             reference = self.values.get("authorization")
             if reference and any(row.get("authorization") == reference and row not in rows for row in table):
                 raise APIError({"code": "23505", "message": "duplicate", "details": "", "hint": ""})
             for row in rows: row.update(self.values)
+        if self.bounds and self.operation == 'select':
+            rows = rows[self.bounds[0]:self.bounds[1] + 1]
         return SimpleNamespace(data=copy.deepcopy(rows))
 
 

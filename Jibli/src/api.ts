@@ -64,6 +64,7 @@ export async function apiFetch(path: string, options: RequestInit = {}) {
   const isFormData = typeof FormData !== "undefined" && options.body instanceof FormData;
   const requestOptions: RequestInit = {
     ...options,
+    cache: options.cache ?? "no-store",
     headers: {
       ...(isFormData ? {} : { "Content-Type": "application/json" }),
       Authorization: `Bearer ${token}`,

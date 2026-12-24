@@ -1,5 +1,9 @@
 import PaymentOrders from "../components/PaymentOrders";
 import CustomerRequests from "../components/CustomerRequests";
+import AdminInbox from "../components/AdminInbox";
+import type { InboxSource } from "../components/AdminInbox";
+import type { PaymentOrder } from "../payments";
+import type { CustomerRequest } from "../customerRequests";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { CheckCircle2, ExternalLink, RefreshCw, Search, Trash2 } from "lucide-react";
@@ -147,8 +151,14 @@ function AdminDashboard() {
   const [statusFilter, setStatusFilter] = useState("");
   const [sortOrder, setSortOrder] = useState("newest");
   const [visibleLimit, setVisibleLimit] = useState(10);
+  const [orderLoadError, setOrderLoadError] = useState("");
+  const [lastUpdated, setLastUpdated] = useState("");
+  const [paymentSource, setPaymentSource] = useState<InboxSource<PaymentOrder>>({ rows: [], loading: true, error: "" });
+  const [requestSource, setRequestSource] = useState<InboxSource<CustomerRequest>>({ rows: [], loading: true, error: "" });
 
   const acceptOrders = useCallback((response: { orders: Order[] }) => {
+    if (!Array.isArray(response.orders)) throw new Error("Could not load product orders. Refresh the dashboard to try again.");
+    setOrderLoadError(""); setLastUpdated(new Date().toISOString());
     setOrders(response.orders); setErrorMessage(""); setIsLoading(false);
     setOrderDrafts((current) => {
       const next = { ...current };
@@ -158,13 +168,13 @@ function AdminDashboard() {
   }, []);
   const loadOrders = useCallback(async () => {
     try { acceptOrders(await getAdminOrders()); }
-    catch (error) { setErrorMessage(error instanceof Error ? error.message : "Could not load orders."); setIsLoading(false); }
+    catch (error) { setOrderLoadError(error instanceof Error ? error.message : "Could not load orders."); setIsLoading(false); }
   }, [acceptOrders]);
   useDashboardRefresh(loadOrders);
   useEffect(() => {
     let active = true;
     getAdminOrders().then((response) => { if (active) acceptOrders(response); })
-      .catch((error) => { if (active) { setErrorMessage(error instanceof Error ? error.message : "Could not load orders."); setIsLoading(false); } });
+      .catch((error) => { if (active) { setOrderLoadError(error instanceof Error ? error.message : "Could not load orders."); setIsLoading(false); } });
     return () => { active = false; };
   }, [acceptOrders]);
 
@@ -184,7 +194,7 @@ function AdminDashboard() {
   );
 
   const matchesSearch = (order: Order) => {
-    const query = searchQuery.trim().toLowerCase();
+    const query = searchQuery.trim().replace(/^#/, "").toLowerCase();
     if (!query) return true;
 
     return [
@@ -381,20 +391,23 @@ function AdminDashboard() {
           <div><h1>Admin dashboard</h1><p>Review payments and manage orders.</p></div>
         </section>
         <nav className="adminQueueNav" aria-label="Dashboard sections">
+          <a href="#admin-inbox">All orders & requests</a>
           <a href="#d17-review">Payments & delivery</a>
           <a href="#admin-requests">Website & WhatsApp requests</a>
           <a href="#admin-new">New requests{!isLoading && ` (${newRequests.length})`}</a>
           <a href="#admin-waiting">Waiting payment{!isLoading && ` (${waitingPaymentOrders.length})`}</a>
           <a href="#admin-managed">Manage orders{!isLoading && ` (${confirmedOrders.length})`}</a>
         </nav>
-        <PaymentOrders admin refreshKey={refreshKey} />
-        <CustomerRequests admin refreshKey={refreshKey} />
+        <AdminInbox products={{ rows: orders, loading: isLoading, error: orderLoadError }} payments={paymentSource} requests={requestSource} lastUpdated={lastUpdated} />
+        <PaymentOrders admin refreshKey={refreshKey} onSnapshot={setPaymentSource} />
+        <CustomerRequests admin refreshKey={refreshKey} onSnapshot={setRequestSource} />
 
         <div className="adminProductHeading"><h2>Product orders</h2></div>
         <label className="adminOrderSearch">
           <span><Search size={16} /> Find a product order</span>
           <input type="search" value={searchQuery} onChange={(event) => { setSearchQuery(event.target.value); setVisibleLimit(10); }} placeholder="Customer, phone, order ID, product or link" />
         </label>
+        {searchQuery && <button type="button" className="outlineBtn" onClick={() => setSearchQuery("")}>Clear product search</button>}
 
         {errorMessage && <div role="alert" className="noticeBox warning adminNotice">{errorMessage}</div>}
         {notifyWarning && <div className="noticeBox warning adminNotice">{notifyWarning}</div>}
@@ -429,11 +442,11 @@ function AdminDashboard() {
 
           {isLoading ? (
             <div className="emptyOrdersState">Loading orders...</div>
-          ) : visibleNewRequests.length === 0 ? (
+          ) : orderLoadError ? <div role="alert" className="noticeBox warning">{orderLoadError} The order list may be out of date. Use Refresh dashboard to retry.</div> : visibleNewRequests.length === 0 ? (
             <div className="emptyOrdersState">
               <CheckCircle2 size={42} />
               <h2>{searchQuery ? "No matching requests" : "No new requests"}</h2>
-              <p>{searchQuery ? "Try a different customer, product, phone number, or order ID." : "When a user sends a request through WhatsApp, it will appear here."}</p>
+              <p>{searchQuery ? "Clear the product search to see all new requests." : "Saved product orders appear here immediately after website submission. Direct WhatsApp messages must be recorded separately."}</p>
             </div>
           ) : (
             <div className="simpleOrderList">

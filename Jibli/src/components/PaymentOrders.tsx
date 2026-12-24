@@ -8,8 +8,9 @@ import { apiFetch } from "../api";
 import { loadPayments, PAYMENT_LABELS, whatsappMessage } from "../payments";
 import type { PaymentOrder } from "../payments";
 import { useDashboardRefresh } from "../useDashboardRefresh";
+import type { InboxSource } from "./AdminInbox";
 
-export default function PaymentOrders({ admin = false, refreshKey = 0 }: { admin?: boolean; refreshKey?: number }) {
+export default function PaymentOrders({ admin = false, refreshKey = 0, onSnapshot }: { admin?: boolean; refreshKey?: number; onSnapshot?: (source: InboxSource<PaymentOrder>) => void }) {
   const copy = useCommerceCopy();
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
@@ -21,6 +22,7 @@ export default function PaymentOrders({ admin = false, refreshKey = 0 }: { admin
   const [kindFilter, setKindFilter] = useState("");
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [deliveries, setDeliveries] = useState<Record<string, string>>({});
+  useEffect(() => { onSnapshot?.({ rows: orders, loading, error }); }, [onSnapshot, orders, loading, error]);
   const refresh = useCallback(async () => {
     setRefreshing(true);
     try { const rows = await loadPayments(admin); setOrders(rows); setError(""); } catch (e) { setError(e instanceof Error ? e.message : "Could not load payments."); }

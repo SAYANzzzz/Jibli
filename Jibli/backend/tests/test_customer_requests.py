@@ -71,6 +71,9 @@ class CustomerRequestTests(unittest.TestCase):
             response = self.create()
             self.assertEqual(response.status_code, 503)
             self.assertNotIn('request', response.json())
+            admin_response = self.client.get('/admin/requests')
+            self.assertEqual(admin_response.status_code, 503)
+            self.assertIn('supabase/customer_requests.sql', admin_response.json()['detail'])
 
     def test_unauthenticated_customer_is_rejected(self):
         self.app.dependency_overrides.pop(get_current_user)

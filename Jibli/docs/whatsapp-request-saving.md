@@ -59,7 +59,21 @@ From `Jibli`, run `npm run lint`, `npm run build` and
 
 ## Current release limitation
 
-The connected Supabase account did not expose Jibli's project. Both the connected
-Vercel account and existing local CLI credentials returned 403 for the linked
-project. The new table and application changes have therefore not been released
-or verified against the live database. These accounts need access before release.
+Live checks on December 24, 2026 confirmed that the frontend points to Jibli's
+Render backend and that the backend includes the request routes. A temporary
+customer could submit an AliExpress order and see it in Tracking; the test account
+and order were removed afterward. Gaming request saving returned 503 because
+`public.customer_requests` was missing from Jibli's database schema cache.
+
+The connected Supabase account cannot manage project `pgjigmdistwnhrwytycr`.
+An owner must run `supabase/customer_requests.sql` in that project's SQL editor
+before gaming/WhatsApp enquiries can be saved. The backend service credential can
+read/write existing application tables; it cannot apply this schema migration.
+
+The admin dashboard now starts with an All orders & requests inbox, combining
+product orders, payment records and saved enquiries. Its source counts, search
+and error notices show which records loaded, even if another source fails. The
+source sections retain their own review actions. Admin API lists read every page
+and fetch related items, profiles and events in batches to avoid silent result
+limits. Browser regression checks cover incoming orders and partial outages;
+`tests/test_admin_orders.py` covers more than 1,000 records and admin permissions.
