@@ -2853,6 +2853,9 @@ textarea {
   margin: 28px 0;
 }
 
+.orderWhatsappHandoff { margin-bottom:24px; overflow-wrap:anywhere; }
+.orderWhatsappHandoff .primaryBtn { display:inline-flex; align-items:center; justify-content:center; gap:8px; white-space:normal; max-width:100%; box-sizing:border-box; }
+
 .orderSummaryCard {
   width: 100%;
   display: grid;

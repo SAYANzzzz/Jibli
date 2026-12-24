@@ -73,6 +73,7 @@ export default function SavedWhatsappRequest({ title, details, children, classNa
       {saved ? <>
         <p>#{saved.id.slice(0, 8).toUpperCase()} — {saved.title}</p>
         <a className="primaryBtn" href={requestWhatsappUrl(saved)} target="_blank" rel="noopener noreferrer">{copy.open}</a>
+        <p>{language === "fr" ? "Votre demande est enregistrée. Appuyez sur Envoyer dans WhatsApp : ouvrir l'application n'envoie pas le message." : language === "ar" ? "طلبك محفوظ. اضغط على إرسال داخل واتساب، ففتح التطبيق لا يرسل الرسالة." : "Your request is saved. Tap Send inside WhatsApp; opening the app does not send the message."}</p>
         <button className="outlineBtn" type="button" onClick={() => navigate("/tracking#website-requests")}>{copy.track}</button>
         <button className="outlineBtn" type="button" onClick={() => {
           try { localStorage.removeItem(savedKey); } catch { /* A new UUID will be generated when storage is available. */ }

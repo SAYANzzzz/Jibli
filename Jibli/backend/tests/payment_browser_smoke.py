@@ -49,6 +49,7 @@ with sync_playwright() as p:
     context.route("**/api/**", handle)
     context.route("**/auth/v1/**", handle)
     context.route("**/rest/v1/**", handle)
+    context.route("https://wa.me/**", lambda route: route.fulfill(status=200,body="Test WhatsApp handoff. No message sent."))
     page = context.new_page()
     page.goto(BASE + '/invitations/weddings')
     page.locator(".weddingDesignCard").first.click()

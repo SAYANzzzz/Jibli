@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ShoppingCart } from "lucide-react";
@@ -11,8 +11,6 @@ import type { ItemSnapshot } from "../orderItem";
 import Navbar from "../components/Navbar";
 import ProfileNavLink from "../components/ProfileNavLink";
 import { useTranslation } from "../i18n/useTranslation";
-
-const ADMIN_WHATSAPP_NUMBER = "21692001397";
 
 function ProductRequest() {
   const { t } = useTranslation();
@@ -33,7 +31,6 @@ function ProductRequest() {
   const [submitError, setSubmitError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isTakingLong, setIsTakingLong] = useState(false);
-  const [showWhatsappFallback, setShowWhatsappFallback] = useState(false);
 
   useEffect(() => {
     saveDraftItemIds(itemRefs.map((item) => item.id));
@@ -65,41 +62,8 @@ function ProductRequest() {
   const grandTotal = itemsTotal;
   const canSubmit = allReady && !isSubmitting;
 
-  const whatsappUrl = useMemo(() => {
-    if (!allReady) return "";
-
-    const itemLines = activeItems.map((item, index) => {
-      const lines = [
-        `${index + 1}. ${item.shop ? SHOP_LABELS[item.shop] : "Product"}`,
-        `Link: ${item.link}`,
-        item.size.trim() ? `Size: ${item.size.trim()}` : "",
-        item.color.trim() ? `Color: ${item.color.trim()}` : "",
-        item.model.trim() ? `Model/Variation: ${item.model.trim()}` : "",
-        `Quantity: ${item.quantity}`,
-        ...item.extraOptions.map((option) => `${option.label}: ${option.value}`),
-        item.quantity > 1 && item.priceResult ? `Unit price: ${item.priceResult.unit_price_tnd} TND` : "",
-        item.priceResult ? `Item total: ${item.priceResult.total_price_tnd} TND` : "",
-      ].filter(Boolean);
-
-      return lines.join("\n");
-    });
-
-    const message = [
-      "New Jibli order request",
-      `${activeItems.length} product(s)`,
-      "",
-      itemLines.join("\n\n"),
-      "",
-      `Items total: ${itemsTotal} TND`,
-      `Grand total: ${grandTotal} TND`,
-    ].join("\n");
-
-    return `https://wa.me/${ADMIN_WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`;
-  }, [allReady, activeItems, itemsTotal, grandTotal]);
-
   const handleSubmitRequest = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    setShowWhatsappFallback(false);
     setSubmitError("");
     setIsSubmitting(true);
     setIsTakingLong(false);
@@ -128,11 +92,12 @@ function ProductRequest() {
       });
 
       const { order } = await submitOrder();
+      if (!order?.id) throw new Error("Could not confirm your order was saved. Check Tracking before submitting again.");
       clearItemDrafts(itemRefs.map((item) => item.id));
 
       navigate(`/tracking?order=${encodeURIComponent(order.id)}`);
     } catch (error) {
-      console.error("Could not save request before WhatsApp handoff", error);
+      console.error("Could not save order request", error);
       // Show the actual error when it's a real, readable message (e.g. the
       // backend-unreachable-after-retries message, which tells the customer
       // how long to wait) instead of always the generic fallback.
@@ -237,24 +202,6 @@ function ProductRequest() {
         <p className="secureText">{t("request.freeNotice")}</p>
       </main>
 
-      {showWhatsappFallback && (
-        <div className="modalOverlay" role="dialog" aria-modal="true" onClick={() => setShowWhatsappFallback(false)}>
-          <div className="modalCard" onClick={(event) => event.stopPropagation()}>
-            <h2>{t("request.modalTitle")}</h2>
-            <p>{t("request.modalText")}</p>
-            <a
-              href={whatsappUrl}
-              className="modalWhatsappBtn"
-              onClick={() => setShowWhatsappFallback(false)}
-            >
-              {t("request.openWhatsapp")}
-            </a>
-            <button type="button" className="modalCloseBtn" onClick={() => setShowWhatsappFallback(false)}>
-              {t("request.close")}
-            </button>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

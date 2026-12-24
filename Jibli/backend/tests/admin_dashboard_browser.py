@@ -4,7 +4,7 @@ import json
 import os
 import time
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urlparse, parse_qs
 from uuid import uuid4
 
 from dotenv import dotenv_values
@@ -193,6 +193,24 @@ with sync_playwright() as p:
         else:
             page.wait_for_url('**/fr/tracking?order=*')
             assert page.evaluate('localStorage.getItem("jibli_item_draft_regression") === null')
+            handoff = page.locator('#order-whatsapp-handoff')
+            expect(handoff).to_be_visible()
+            expect(handoff).to_contain_text('Appuyez sur Envoyer dans WhatsApp')
+            order_id = parse_qs(urlparse(page.url).query)['order'][0]
+            link = handoff.get_by_role('link',name='Ouvrir WhatsApp pour confirmer le prix')
+            href = urlparse(link.get_attribute('href'))
+            assert href.netloc == 'wa.me' and href.path == '/21692001397'
+            message = parse_qs(href.query)['text'][0]
+            assert order_id in message and draft['link'] in message
+            assert len(context.pages) == 1
+            context.route('https://wa.me/**',lambda route: route.fulfill(status=200,body='Test handoff intercepted. No message sent.'))
+            with page.expect_popup() as opened:
+                link.click()
+            popup=opened.value
+            popup.wait_for_url('https://wa.me/**')
+            assert urlparse(popup.url).netloc=='wa.me'
+            popup.close()
+            assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         assert submission['count'] == before + 1
         page.goto(BASE + '/admin')
         expect(page.locator('#admin-new')).to_contain_text('Checkout customer')

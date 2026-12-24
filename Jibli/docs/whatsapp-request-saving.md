@@ -57,18 +57,30 @@ WhatsApp messages and do not write to the production database.
 From `Jibli`, run `npm run lint`, `npm run build` and
 `node scripts/test-search.mjs`.
 
-## Current release limitation
+## Live verification and WhatsApp handoff
 
 Live checks on December 24, 2026 confirmed that the frontend points to Jibli's
 Render backend and that the backend includes the request routes. A temporary
 customer could submit an AliExpress order and see it in Tracking; the test account
-and order were removed afterward. Gaming request saving returned 503 because
-`public.customer_requests` was missing from Jibli's database schema cache.
+and order were removed afterward. Gaming request saving initially returned 503
+because `public.customer_requests` was missing from the database schema cache.
 
 The connected Supabase account cannot manage project `pgjigmdistwnhrwytycr`.
-An owner must run `supabase/customer_requests.sql` in that project's SQL editor
-before gaming/WhatsApp enquiries can be saved. The backend service credential can
-read/write existing application tables; it cannot apply this schema migration.
+The owner subsequently ran `supabase/customer_requests.sql`. A live browser check
+then saved a gaming enquiry with HTTP 200, exposed its WhatsApp handoff link,
+returned the same record through the admin query and displayed it in customer
+Tracking. The temporary test request and customer account were removed.
+
+AliExpress submission saves an order before redirecting to Tracking. Pending
+orders now have a prominent WhatsApp price-confirmation link at the top of
+Tracking, including the saved order reference and product details. Long selections
+use the saved reference rather than an oversized WhatsApp URL. The handoff is
+available for existing pending orders as well as newly submitted ones.
+
+WhatsApp links prepare a message; customers must press Send inside WhatsApp.
+Neither opening a link nor saving a website order proves a message was sent or
+delivered. The website has no WhatsApp delivery receipts. Orders remain visible
+to the admin even if the customer leaves before sending a message.
 
 The admin dashboard now starts with an All orders & requests inbox, combining
 product orders, payment records and saved enquiries. Its source counts, search

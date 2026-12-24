@@ -1,6 +1,7 @@
 import PaymentOrders from "../components/PaymentOrders";
 import PaymentButton from "../components/PaymentButton";
 import CustomerRequests from "../components/CustomerRequests";
+import OrderWhatsappHandoff from "../components/OrderWhatsappHandoff";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { MessageCircle, Package, PlusCircle } from "lucide-react";
@@ -108,6 +109,7 @@ function OrderTracking() {
 
       <main className="page">
         {loadError && <p className="d17Error" role="alert">{loadError}</p>}
+        {selectedOrder?.status === "new_request" && <OrderWhatsappHandoff order={selectedOrder} />}
         <PaymentOrders />
         <section className="tableCard panierTrackingSection" id="panier">
           <div className="tableTop">
