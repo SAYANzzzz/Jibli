@@ -88,3 +88,13 @@
   .adminQueueNav a { flex:1 1 42%; text-align:center; }
 }
 @media(prefers-reduced-motion:reduce) { .adminRefreshing { animation:none; } }
+
+.simpleAdminHeader { margin-bottom:24px; }
+.adminQueueNav a:first-child { background:transparent; color:#b5c4dd; border-color:#2b3750; }
+.adminQueueNav a:hover { background:#213452; border-color:#93b7ff; }
+.adminOptionalDetails { margin:16px 0; border-top:1px solid #30405e; padding-top:14px; }
+.adminOptionalDetails > summary { cursor:pointer; color:#b9cdff; font-size:13px; font-weight:600; padding:6px 0; }
+.adminOptionalDetails[open] > summary { margin-bottom:16px; }
+.adminExtraFields { grid-column:1 / -1; }
+.adminExtraFields[open] { display:grid; gap:14px; }
+.simpleAdminPage .simpleAdminPanel { margin-top:20px; }

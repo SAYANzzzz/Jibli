@@ -1,10 +1,12 @@
 import PaymentOrders from "../components/PaymentOrders";
+import CustomerRequests from "../components/CustomerRequests";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowDown, CheckCircle2, Clock3, ExternalLink, Inbox, PackageCheck, RefreshCw, Search, Trash2 } from "lucide-react";
+import { CheckCircle2, ExternalLink, RefreshCw, Search, Trash2 } from "lucide-react";
 import { deleteAdminOrder, getAdminOrders, updateAdminOrderItem, updateAdminOrderStatus } from "../api";
 import type { CartItem, Order } from "../api";
 import { PROCESS_STAGES, STATUS_LABELS } from "../orderStatus";
+import { useDashboardRefresh } from "../useDashboardRefresh";
 import Navbar from "../components/Navbar";
 import "./AdminDashboard.css";
 
@@ -158,6 +160,7 @@ function AdminDashboard() {
     try { acceptOrders(await getAdminOrders()); }
     catch (error) { setErrorMessage(error instanceof Error ? error.message : "Could not load orders."); setIsLoading(false); }
   }, [acceptOrders]);
+  useDashboardRefresh(loadOrders);
   useEffect(() => {
     let active = true;
     getAdminOrders().then((response) => { if (active) acceptOrders(response); })
@@ -171,12 +174,12 @@ function AdminDashboard() {
   );
 
   const waitingPaymentOrders = useMemo(
-    () => orders.filter((order) => order.status === "waiting_confirmation"),
+    () => orders.filter((order) => ["waiting_confirmation", "price_confirmed"].includes(order.status)),
     [orders],
   );
 
   const confirmedOrders = useMemo(
-    () => orders.filter((order) => order.status !== "new_request" && order.status !== "waiting_confirmation"),
+    () => orders.filter((order) => !["new_request", "waiting_confirmation", "price_confirmed"].includes(order.status)),
     [orders],
   );
 
@@ -375,23 +378,19 @@ function AdminDashboard() {
 
       <main className="simpleAdminMain">
         <section className="simpleAdminHeader">
-          <div><span className="eyebrow">Jibli workspace · Admin only</span>
-          <h1>Your business, at a glance.</h1>
-          <p>Review payments, prepare invitations, and keep every order moving.</p></div>
-          <a className="adminReviewShortcut" href="#d17-review">Review D17 payments <ArrowDown size={16} /></a>
+          <div><h1>Admin dashboard</h1><p>Review payments and manage orders.</p></div>
         </section>
-
-        <section className="simpleAdminStats" aria-label="Product order overview" aria-busy={isLoading}>
-          <a href="#admin-new"><Inbox size={20} /><span>New requests</span><strong>{isLoading ? "—" : newRequests.length}</strong><small>Review & quote</small></a>
-          <a href="#admin-waiting"><Clock3 size={20} /><span>Waiting payment</span><strong>{isLoading ? "—" : waitingPaymentOrders.length}</strong><small>Follow up with customers</small></a>
-          <a href="#admin-managed"><PackageCheck size={20} /><span>In progress</span><strong>{isLoading ? "—" : confirmedOrders.filter((order) => !["delivered", "cancelled"].includes(order.status)).length}</strong><small>Prepare & track</small></a>
-          <a href="#admin-managed" onClick={() => { setStatusFilter("delivered"); setVisibleLimit(10); }}><CheckCircle2 size={20} /><span>Delivered</span><strong>{isLoading ? "—" : orders.filter((order) => order.status === "delivered").length}</strong><small>Completed product orders</small></a>
-        </section>
-
-        <nav className="adminQueueNav" aria-label="Dashboard sections"><a href="#d17-review">Payments & digital delivery</a><a href="#admin-new">New requests</a><a href="#admin-waiting">Waiting payment</a><a href="#admin-managed">Manage orders</a></nav>
+        <nav className="adminQueueNav" aria-label="Dashboard sections">
+          <a href="#d17-review">Payments & delivery</a>
+          <a href="#admin-requests">Website & WhatsApp requests</a>
+          <a href="#admin-new">New requests{!isLoading && ` (${newRequests.length})`}</a>
+          <a href="#admin-waiting">Waiting payment{!isLoading && ` (${waitingPaymentOrders.length})`}</a>
+          <a href="#admin-managed">Manage orders{!isLoading && ` (${confirmedOrders.length})`}</a>
+        </nav>
         <PaymentOrders admin refreshKey={refreshKey} />
+        <CustomerRequests admin refreshKey={refreshKey} />
 
-        <div className="adminProductHeading"><div><span className="eyebrow">Product orders</span><h2>Requests & fulfilment</h2></div><span>{orders.length} total orders</span></div>
+        <div className="adminProductHeading"><h2>Product orders</h2></div>
         <label className="adminOrderSearch">
           <span><Search size={16} /> Find a product order</span>
           <input type="search" value={searchQuery} onChange={(event) => { setSearchQuery(event.target.value); setVisibleLimit(10); }} placeholder="Customer, phone, order ID, product or link" />
@@ -423,8 +422,8 @@ function AdminDashboard() {
         <section className="simpleAdminPanel" id="admin-new">
           <div className="tableTop">
             <div>
-              <h2>New WhatsApp requests</h2>
-              <p className="mutedText">Only orders with status New request are shown here.</p>
+              <h2>New requests</h2>
+
             </div>
           </div>
 
@@ -486,6 +485,7 @@ function AdminDashboard() {
                     />
                   </div>
 
+<details className="adminOptionalDetails"><summary>Notes & history</summary>
                   <div className="adminNotesBox">
                     <label htmlFor={`note-${order.id}`}>Admin note</label>
                     <textarea
@@ -513,6 +513,7 @@ function AdminDashboard() {
                     </div>
                   )}
 
+</details>
                   <div className="adminOrderActions">
                     <button
                       className="confirmOrderBtn"
@@ -571,21 +572,7 @@ function AdminDashboard() {
                     </div>
                   </div>
 
-                  <div className="adminNotesBox">
-                    <label htmlFor={`waiting-note-${order.id}`}>Admin note</label>
-                    <textarea
-                      id={`waiting-note-${order.id}`}
-                      value={orderNotes[order.id] ?? ""}
-                      onChange={(event) =>
-                        setOrderNotes((currentNotes) => ({
-                          ...currentNotes,
-                          [order.id]: event.target.value,
-                        }))
-                      }
-                      placeholder="Example: paid via D17, confirmed by customer..."
-                    />
-                  </div>
-
+<details className="adminOptionalDetails"><summary>Order history</summary>
                   {order.events && order.events.length > 0 && (
                     <div className="orderNotesHistory">
                       <strong>Notes history</strong>
@@ -598,8 +585,9 @@ function AdminDashboard() {
                     </div>
                   )}
 
+</details>
                   <div className="adminOrderActions">
-                    <a className="outlineBtn" href="#d17-review">Review D17 payment above</a>
+                    <a className="outlineBtn" href="#d17-review">Review payment</a>
                     <button
                       className="removeOrderBtn"
                       type="button"
@@ -620,7 +608,7 @@ function AdminDashboard() {
           <div className="tableTop">
             <div>
               <h2>Manage orders</h2>
-              <p className="mutedText">Update fulfilment, item photos, and customer tracking.</p>
+
             </div>
           </div>
 
@@ -645,6 +633,7 @@ function AdminDashboard() {
                         </small>
                       )}
                     </div>
+<details className="adminOptionalDetails"><summary>Edit items & photos</summary>
                     <div className="managedOrderItemsEdit">
                       {order.items.map((item, index) => (
                         <div className="managedOrderItemEditRow" key={item.id}>
@@ -691,6 +680,7 @@ function AdminDashboard() {
                         </div>
                       ))}
                     </div>
+</details>
                     <div className="orderProcessForm">
                       <label>
                         Status
@@ -705,6 +695,7 @@ function AdminDashboard() {
                           ))}
                         </select>
                       </label>
+<details className="adminOptionalDetails adminExtraFields"><summary>Price, tracking & note</summary>
                       <label>
                         Final price TND
                         <input
@@ -737,9 +728,10 @@ function AdminDashboard() {
                         <textarea
                           value={orderDrafts[order.id]?.note ?? ""}
                           onChange={(event) => updateOrderDraft(order.id, "note", event.target.value)}
-                          placeholder="Example: Your package arrived at local airport. Shown under this status on the customer's tracking timeline."
+                          placeholder="Customer tracking update (optional)"
                         />
                       </label>
+</details>
                     </div>
                   </div>
                   <div className="confirmedOrderActions">

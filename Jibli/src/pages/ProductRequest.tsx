@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ShoppingCart } from "lucide-react";
 import { saveCartItems, submitOrder } from "../api";
 
@@ -16,6 +16,7 @@ const ADMIN_WHATSAPP_NUMBER = "21692001397";
 
 function ProductRequest() {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const initialLink = searchParams.get("link") ?? "";
 
@@ -129,7 +130,7 @@ function ProductRequest() {
       const { order } = await submitOrder();
       clearItemDrafts(itemRefs.map((item) => item.id));
 
-      window.location.assign(`/tracking?order=${order.id}`);
+      navigate(`/tracking?order=${encodeURIComponent(order.id)}`);
     } catch (error) {
       console.error("Could not save request before WhatsApp handoff", error);
       // Show the actual error when it's a real, readable message (e.g. the

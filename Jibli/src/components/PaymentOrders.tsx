@@ -7,6 +7,7 @@ import { Link } from "react-router-dom";
 import { apiFetch } from "../api";
 import { loadPayments, PAYMENT_LABELS, whatsappMessage } from "../payments";
 import type { PaymentOrder } from "../payments";
+import { useDashboardRefresh } from "../useDashboardRefresh";
 
 export default function PaymentOrders({ admin = false, refreshKey = 0 }: { admin?: boolean; refreshKey?: number }) {
   const copy = useCommerceCopy();
@@ -25,9 +26,10 @@ export default function PaymentOrders({ admin = false, refreshKey = 0 }: { admin
     try { const rows = await loadPayments(admin); setOrders(rows); setError(""); } catch (e) { setError(e instanceof Error ? e.message : "Could not load payments."); }
     finally { setLoading(false); setRefreshing(false); }
   }, [admin]);
+  useDashboardRefresh(refresh, admin);
   useEffect(() => {
     let active = true;
-    loadPayments(admin).then((rows) => { if (active) setOrders(rows); })
+    loadPayments(admin).then((rows) => { if (active) { setOrders(rows); setError(""); } })
       .catch((e) => { if (active) setError(e instanceof Error ? e.message : "Could not load payments."); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };

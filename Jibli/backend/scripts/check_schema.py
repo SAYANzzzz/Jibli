@@ -6,14 +6,14 @@ sys.path.append(str(Path(__file__).resolve().parents[1]))
 from app.supabase_client import get_supabase_admin
 
 
-REQUIRED_TABLES = ["profiles", "carts", "cart_items", "orders", "order_events"]
+REQUIRED_TABLES = ["profiles", "carts", "cart_items", "orders", "order_events", "d17_orders", "customer_requests"]
 
 
 def main() -> None:
   supabase = get_supabase_admin()
 
   for table in REQUIRED_TABLES:
-    supabase.table(table).select("*").limit(1).execute()
+    supabase.table(table).select("id").limit(0).execute()
     print(f"{table}: ok")
 
 

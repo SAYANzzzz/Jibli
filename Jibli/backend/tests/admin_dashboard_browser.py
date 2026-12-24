@@ -20,6 +20,7 @@ session = {'access_token': token, 'refresh_token': 'test-only', 'token_type': 'b
 orders = [{'id': str(uuid4()), 'status': 'delivered' if i == 12 else 'ordered', 'final_price': 50, 'deposit_amount': 10, 'tracking_number': '', 'created_at': f'2026-10-{i+1:02d}T12:00:00Z', 'items': [], 'events': [], 'profiles': {'full_name': f'Customer {i:02d}', 'email': 'customer@example.invalid', 'phone': '92123456', 'city': 'Tunis'}} for i in range(13)]
 payments = [{'id': str(uuid4()), 'title': f'Digital order {i}', 'kind': 'invitation' if i == 0 else 'gift_card', 'amount': 15, 'phone': '92123456', 'details': '', 'authorization': f'00000{i}', 'status': status, 'delivery': 'Saved delivery code' if status == 'processing' else '', 'review_note': '', 'created_at': '2026-10-10T12:00:00Z'} for i, status in enumerate(['pending_verification', 'processing', 'delivered'])]
 requests = {'orders': 0, 'payments': 0}
+submission = {'count': 0, 'interrupt': False, 'items': []}
 
 def handle(route):
     path = urlparse(route.request.url).path
@@ -32,6 +33,28 @@ def handle(route):
     elif path == '/api/admin/payments':
         requests['payments'] += 1
         value = {'payments': payments}
+    elif path in ('/api/requests', '/api/admin/requests'): value = {'requests': []}
+    elif path == '/api/quick-order/preview':
+        value = {'supported': True, 'shop': 'aliexpress', 'name': 'Regression product', 'price': '10 USD'}
+    elif path == '/api/quick-order/price':
+        body = route.request.post_data_json
+        value = {'shop': 'aliexpress', 'usd_price': body['amount'], 'quantity': body['quantity'],
+                 'unit_price_tnd': 37, 'total_price_tnd': 42}
+    elif path == '/api/cart/items':
+        submission['items'] = route.request.post_data_json['items']
+        value = {'items': submission['items']}
+    elif path == '/api/orders/submit':
+        submission['count'] += 1
+        order = {**orders[0], 'id': str(uuid4()), 'status': 'new_request',
+                 'items': submission['items'], 'final_price': None,
+                 'profiles': {**orders[0]['profiles'], 'full_name': 'Checkout customer'}}
+        orders.append(order)
+        if submission['interrupt']:
+            route.abort('connectionreset')
+            return
+        value = {'order': order}
+    elif path == '/api/orders': value = {'orders': orders}
+    elif path == '/api/payments': value = {'payments': []}
     else:
         route.fulfill(status=404, content_type='application/json', body='{}')
         return
@@ -44,10 +67,11 @@ with sync_playwright() as p:
         context.add_init_script('localStorage.setItem(' + json.dumps('sb-' + project + '-auth-token') + ',' + json.dumps(json.dumps(session)) + '); localStorage.setItem("jibli_lang","en");')
         for pattern in ['**/api/**', '**/auth/v1/**', '**/rest/v1/**']: context.route(pattern, handle)
         page = context.new_page()
+        if width == 320: page.clock.install()
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.goto(BASE + '/admin')
-        expect(page.get_by_role('heading', level=1)).to_have_text('Your business, at a glance.')
+        expect(page.get_by_role('heading', level=1)).to_have_text('Admin dashboard')
         managed = page.locator('#admin-managed')
         expect(managed.locator('.managedOrderRow')).to_have_count(10)
         managed.get_by_role('button', name='Show more orders').click()
@@ -77,10 +101,58 @@ with sync_playwright() as p:
         expect(desk.locator('.d17Panel')).to_have_count(3)
         page.wait_for_function('document.querySelector(".navbar button.outlineBtn")?.disabled === false')
         assert requests['orders'] > before['orders'] and requests['payments'] > before['payments']
+        # A new customer request must arrive without reloading the admin page.
+        incoming = {**orders[0], 'id': str(uuid4()), 'status': 'new_request',
+                    'profiles': {**orders[0]['profiles'], 'full_name': 'Incoming customer'}}
+        quoted = {**incoming, 'id': str(uuid4()), 'status': 'price_confirmed',
+                  'profiles': {**incoming['profiles'], 'full_name': 'Quoted customer'}}
+        orders.extend([incoming, quoted])
+        before = requests.copy()
+        page.evaluate('window.dispatchEvent(new Event("focus"))')
+        expect(page.locator('#admin-new')).to_contain_text('Incoming customer')
+        expect(page.locator('#admin-waiting')).to_contain_text('Quoted customer')
+        assert requests['orders'] > before['orders'] and requests['payments'] > before['payments']
+        orders.remove(incoming)
+        orders.remove(quoted)
+        if width == 320:
+            before = requests.copy()
+            page.clock.fast_forward(30_000)
+            expect(page.locator('#admin-new')).not_to_contain_text('Incoming customer')
+            assert requests['orders'] > before['orders'] and requests['payments'] > before['payments']
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), width
         assert not errors, errors
         page.evaluate('scrollTo(0,0)')
         page.screenshot(path=str(ROOT.parent / f'artifacts/verification/admin-dashboard-{width}.png'))
         context.close()
+    # Customer submission must persist before redirect, retain the locale, and
+    # appear in the admin queue. A lost response must not replay the write.
+    for interrupted in [False, True]:
+        submission['interrupt'] = interrupted
+        context = browser.new_context(viewport={'width': 390, 'height': 900})
+        draft = {'shop': 'aliexpress', 'link': 'https://www.aliexpress.com/item/100500123456.html',
+                 'amount': '10', 'shippingAmount': '0', 'quantity': 1,
+                 'size': '', 'color': '', 'model': '', 'extraOptions': []}
+        context.add_init_script('localStorage.setItem(' + json.dumps('sb-' + project + '-auth-token') + ',' + json.dumps(json.dumps(session)) + ');')
+        for pattern in ['**/api/**', '**/auth/v1/**', '**/rest/v1/**']: context.route(pattern, handle)
+        page = context.new_page()
+        page.goto(BASE + '/fr/request')
+        page.evaluate('(draft) => { localStorage.setItem("jibli_draft_item_ids", JSON.stringify(["regression"])); localStorage.setItem("jibli_item_draft_regression", JSON.stringify(draft)); }', draft)
+        page.reload()
+        submit = page.locator('button[type=submit].wideBtn')
+        expect(submit).to_be_enabled()
+        before = submission['count']
+        submit.click()
+        if interrupted:
+            expect(page.locator('.noticeBox.warning')).to_contain_text('Check your orders before submitting again')
+            assert '/fr/request' in page.url
+            assert page.evaluate('localStorage.getItem("jibli_item_draft_regression") !== null')
+            page.wait_for_timeout(500)
+        else:
+            page.wait_for_url('**/fr/tracking?order=*')
+            assert page.evaluate('localStorage.getItem("jibli_item_draft_regression") === null')
+        assert submission['count'] == before + 1
+        page.goto(BASE + '/admin')
+        expect(page.locator('#admin-new')).to_contain_text('Checkout customer')
+        context.close()
     browser.close()
-print('Passed dashboard filters, pagination, sorting, saved delivery, refresh and responsive layout at 320, 390 and 1440px.')
+print('Passed dashboard filters, pagination, focus/timed refresh, quote queues and responsive layout; customer submission reaches admin, preserves locale, and is not replayed after a lost response.')

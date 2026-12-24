@@ -1,27 +1,31 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import type { CSSProperties } from "react";
 import { captionNameDesigns, invitationTextLayouts } from "../invitationTextLayouts";
 import type { TextSlot } from "../invitationTextLayouts";
+import { invitationInkCleanup } from "../invitationInkCleanup";
+import { invitationTypography } from "../invitationTypography";
+import { invitationNames, invitationText } from "../invitationContent";
 
-type Props = { image: string; details: Record<string, string>; locale: string; caption?: boolean };
+type Props = { image: string; details: Record<string, string>; locale: string; caption?: boolean; personalised?: boolean };
 
-function fieldValue(slot: TextSlot, details: Props["details"], locale: string) {
+function fieldValue(slot: TextSlot, details: Props["details"], locale: string): string {
+  if(slot.field==="schedule")return [fieldValue({...slot,field:"date"},details,locale),fieldValue({...slot,field:"time"},details,locale)].filter(Boolean).join(" · ");
   if (slot.field === "name") {
-    const value = (details.couple || details.name || "").trim();
+    const value = invitationText(details.couple || details.name);
     if (slot.part === undefined) return value;
-    return value.split(/\s*&\s*|\s+and\s+|\s+و\s+/i)[slot.part] || "";
+    return invitationNames(value)[slot.part] || "";
   }
-  if (slot.field === "contact") return details.rsvp || details.contact || "";
-  if (slot.field === "year") return details.date?.slice(0, 4) || "";
+  if (slot.field === "contact") return invitationText(details.rsvp || details.contact);
+  if (slot.field === "year") {const year=details.date?.slice(0, 4) || "";return slot.part===undefined?year:year.slice(slot.part*2,slot.part*2+2);}
   if (slot.field === "date" && details.date) {
     const date = new Date(`${details.date}T12:00:00+01:00`);
-    return Number.isFinite(date.getTime()) ? new Intl.DateTimeFormat(locale, slot.format === "weekday" ? { weekday: "long", timeZone: "Africa/Tunis" } : { day: "numeric", month: slot.format === "short" ? "numeric" : "long", year: slot.format === "short" ? "2-digit" : "numeric", timeZone: "Africa/Tunis" }).format(date) : details.date;
+    return Number.isFinite(date.getTime()) ? new Intl.DateTimeFormat(locale, slot.format === "weekday" ? { weekday: "long", timeZone: "Africa/Tunis" } : slot.format==="month" ? {month:"long",timeZone:"Africa/Tunis"} : slot.format==="day" ? {day:"numeric",timeZone:"Africa/Tunis"} : { day: "numeric", month: slot.format === "short" ? "numeric" : "long", year: slot.format === "short" ? "2-digit" : "numeric", timeZone: "Africa/Tunis" }).format(date) : details.date;
   }
   if (slot.field === "time" && details.time) {
-    const time = new Date(`2000-01-01T${details.time}:00+01:00`);
+    const time = new Date(`2000-01-01T${details.time.length === 5 ? `${details.time}:00` : details.time}+01:00`);
     return Number.isFinite(time.getTime()) ? new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", timeZone: "Africa/Tunis" }).format(time) : details.time;
   }
-  return details[slot.field] || "";
+  return invitationText(details[slot.field]);
 }
 
 function FittedText({ text }: { text: string }) {
@@ -39,91 +43,98 @@ function FittedText({ text }: { text: string }) {
       const width = box.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
       const height = box.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
       if (width <= 0 || height <= 0) return;
+      const fits = () => element.scrollWidth <= width + .25 && Math.max(element.scrollHeight, element.getBoundingClientRect().height) <= height + .25;
+      const report = (size: number) => {
+        const cardWidth = box.closest<HTMLElement>(".inviteArtworkText")?.clientWidth || width;
+        const minimum = cardWidth * (box.dataset.field === "name" ? .032 : .023);
+        box.dataset.textFit = text && (!fits() || size < Math.min(maximum, minimum) - .25) ? "overflow" : "ready";
+      };
+      if (fits()) { report(maximum); return; }
       // Measure both dimensions, including wrapped lines, at the actual card size.
       let low = 1;
       let high = maximum;
       for (let step = 0; step < 12; step++) {
         const size = (low + high) / 2;
         element.style.fontSize = `${size}px`;
-        if (element.scrollWidth <= width && element.getBoundingClientRect().height <= height) low = size;
+        if (fits()) low = size;
         else high = size;
       }
       element.style.fontSize = `${low}px`;
+      report(low);
     };
     const observer = new ResizeObserver(fit);
     observer.observe(box);
     fit();
     void document.fonts.ready.then(fit);
-    return () => { active = false; observer.disconnect(); };
+    document.fonts.addEventListener("loadingdone", fit);
+    return () => { active = false; observer.disconnect(); document.fonts.removeEventListener("loadingdone", fit); };
   }, [text]);
   return <span ref={ref} dir="auto">{text}</span>;
 }
 
 /** Live text sits in the original artwork's field positions, above its animation. */
-export default function InvitationArtworkText({ image, details, locale, caption = false }: Props) {
+export default function InvitationArtworkText({ image, details, locale, caption = false, personalised = true }: Props) {
   const key = image.split("/").pop()?.replace(/\.[^.]+$/, "") || "";
   const certificate = key.includes("certificate") || key.includes("weekly-star");
-  const slots = invitationTextLayouts[key];
-  const [paper, setPaper] = useState<{ image: string; colours: string[] } | null>(null);
+  const slots = image.startsWith("/invitations/") ? invitationTextLayouts[key] : undefined;
+  const cleanupCanvas=useRef<HTMLCanvasElement>(null);
+  const overlay=useRef<HTMLDivElement>(null);
+  const typography=invitationTypography[key];
 
-  useEffect(() => {
-    if (!slots || caption) return;
-    let cancelled = false;
-    const source = new Image();
-    source.onload = () => {
-      const canvas = document.createElement("canvas");
-      canvas.width = source.naturalWidth; canvas.height = source.naturalHeight;
-      const context = canvas.getContext("2d", { willReadFrequently: true });
-      if (!context || cancelled) return;
-      context.drawImage(source, 0, 0);
-      const colours = slots.map((slot) => {
-        if (slot.background) return slot.background;
-        const [x, y, w, h] = slot.box;
-        const area = context.getImageData(Math.floor(x / 100 * canvas.width), Math.floor(y / 100 * canvas.height), Math.max(1, Math.floor(w / 100 * canvas.width)), Math.max(1, Math.floor(h / 100 * canvas.height)));
-        const bins = new Map<number, { count: number; r: number; g: number; b: number }>();
-        for (let i = 0; i < area.data.length; i += 16) {
-          const r = area.data[i], g = area.data[i + 1], b = area.data[i + 2];
-          const bin = (r >> 4) * 256 + (g >> 4) * 16 + (b >> 4);
-          const entry = bins.get(bin) || { count: 0, r: 0, g: 0, b: 0 };
-          entry.count++; entry.r += r; entry.g += g; entry.b += b; bins.set(bin, entry);
-        }
-        const dominant = [...bins.values()].sort((a, b) => b.count - a.count)[0];
-        return dominant ? `rgb(${Math.round(dominant.r / dominant.count)},${Math.round(dominant.g / dominant.count)},${Math.round(dominant.b / dominant.count)})` : "var(--paper)";
-      });
-      if (!cancelled) setPaper({ image, colours });
-    };
-    source.src = image;
-    return () => { cancelled = true; source.onload = null; };
-  }, [image, slots, caption]);
-
-  const personalisedName = (details.couple || details.name || "").trim();
-  // Very long names need a readable line below the artwork rather than tiny type.
-  const longName = Array.from(personalisedName).length > 80;
-  const captionName = captionNameDesigns.has(key) || longName;
-  const captionAge = image.includes("/birthdays/") && Boolean(details.age?.trim());
+  const captionName = captionNameDesigns.has(key);
+  const portraitClearsVenue=key==="cool-kid"&&!!details.birthdayPhoto;
+  const cleanupSlots=useMemo(()=> (slots || []).filter(slot=>{
+    if(!personalised&&!certificate&&slot.field!=="name"&&slot.field!=="age")return false;
+    if(slot.field==="name"&&captionName)return false;
+    if(slot.field==="age"&&image.includes("/birthdays/"))return false;
+    if(slot.erase===false)return false;
+    if(portraitClearsVenue&&slot.field==="venue")return false;
+    return true;
+  }),[slots,personalised,certificate,captionName,image,portraitClearsVenue]);
+  const customPhotoBackground=key==="intimate-vows"&&!!details.couplePhoto;
+  useEffect(()=>{
+    const canvas=cleanupCanvas.current;
+    const element=overlay.current;
+    if(caption||!canvas||!element)return;
+    let cancelled=false;
+    if(!cleanupSlots.length||customPhotoBackground){
+      canvas.getContext('2d')?.clearRect(0,0,canvas.width,canvas.height);
+      element.dataset.cleanup="ready";
+      return;
+    }
+    element.dataset.cleanup="loading";
+    invitationInkCleanup(image,cleanupSlots).then(cleaned=>{
+      if(cancelled)return;
+      canvas.width=cleaned.width;canvas.height=cleaned.height;
+      canvas.getContext('2d')?.drawImage(cleaned,0,0);
+      element.dataset.cleanup="ready";
+    }).catch(()=>{if(!cancelled)element.dataset.cleanup="failed";});
+    return()=>{cancelled=true;};
+  },[image,caption,cleanupSlots,slots,customPhotoBackground]);
   if (caption) {
-    const name = (details.couple || details.name || "").trim();
-    if (!(captionName && name) && !captionAge) return null;
+    const name = invitationText(details.couple || details.name);
+    if (!(captionName && name)) return null;
     return <div className="inviteArtworkCaption" dir="auto">
-      {captionName && name && <strong style={longName ? { fontSize: "18px" } : undefined}>{name}</strong>}
-      {captionAge && <span>{details.age}</span>}
+      {captionName && name && <strong>{name}</strong>}
     </div>;
   }
 
-  if (!slots || paper?.image !== image) return null;
-  return <div className="inviteArtworkText">
+  if (!slots) return null;
+  return <div ref={overlay} className="inviteArtworkText">
+    <canvas ref={cleanupCanvas} className="inviteInkCleanup" aria-hidden="true"/>
     {slots.map((slot, index) => {
       // Dates and times have dedicated live sections, clear of the printed artwork.
-      if (!certificate && slot.field !== "name" && slot.field !== "age") return null;
-      if ((slot.field === "name" && captionName && !longName) || (slot.field === "age" && image.includes("/birthdays/"))) return null;
-      const text = slot.field === "name" && longName ? "" : fieldValue(slot, details, locale);
+      if (!personalised && !certificate && slot.field !== "name" && slot.field !== "age") return null;
+      if ((slot.field === "name" && captionName) || (slot.field === "age" && image.includes("/birthdays/"))) return null;
+      const text = slot.eraseOnly ? "" : fieldValue(slot, details, locale);
       const hasName = Boolean(details.couple?.trim() || details.name?.trim());
-      if (!text.trim() && !(slot.field === "name" && (longName || hasName && slot.part !== undefined))) return null;
+      if (!text.trim() && !personalised && !(slot.field === "name" && hasName && slot.part !== undefined)) return null;
       const arabic = /[\u0600-\u06ff]/.test(text);
-      const font = slot.font === "sans" ? "sans" : arabic ? "arabic" : slot.font === "arabic" ? "serif" : slot.font || "serif";
+      const requestedFont = slot.font || typography?.font || "serif";
+      const font = arabic ? (requestedFont === "sans" ? "sans" : "arabic") : requestedFont === "arabic" ? "serif" : requestedFont;
       const [left, top, width, height] = slot.box;
-      const style = { left: `${left}%`, top: `${top}%`, width: `${width}%`, height: `${height}%`, "--field-paper": paper.colours[index], "--field-ink": slot.color || "var(--ink)", "--field-size": `${slot.size}cqw`, textAlign: slot.align || "center", textTransform: slot.uppercase ? "uppercase" : undefined } as CSSProperties;
-      return <div key={index} className={`inviteArtworkField artworkFont-${font}`} style={style} data-field={slot.field}>
+      const style = { left: `${left}%`, top: `${top}%`, width: `${width}%`, height: `${height}%`, "--field-ink": slot.color || typography?.ink || "#45352c", "--field-size": `${slot.size}cqw`, fontWeight:slot.weight ?? typography?.weight, textAlign: slot.align || "center", textShadow:key==="cool-kid"&&slot.field==="venue"?"0 1px 2px #0009":undefined, textTransform: slot.uppercase ? "uppercase" : undefined } as CSSProperties;
+      return <div key={index} className={`inviteArtworkField artworkFont-${font}`} style={style} data-field={slot.field} title={text}>
         <FittedText text={text} />
       </div>;
     })}

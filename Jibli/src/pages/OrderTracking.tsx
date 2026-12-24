@@ -1,5 +1,6 @@
 import PaymentOrders from "../components/PaymentOrders";
 import PaymentButton from "../components/PaymentButton";
+import CustomerRequests from "../components/CustomerRequests";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { MessageCircle, Package, PlusCircle } from "lucide-react";
@@ -122,6 +123,7 @@ function OrderTracking() {
           <h1>{t("tracking.title")}</h1>
           <p>{t("tracking.subtitle")}</p>
         </div>
+        <CustomerRequests />
 
         {isLoading ? (
           <div className="emptyOrdersState">{t("tracking.loading")}</div>

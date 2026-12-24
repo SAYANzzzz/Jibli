@@ -16,20 +16,27 @@ async function getAccessToken() {
   return data.session.access_token;
 }
 
-// The backend (Render free tier) sleeps after being idle, and waking it
-// back up can take 30-60+ seconds - not a few seconds. A single short retry
-// isn't enough to ride that out, so keep retrying with backoff for close to
-// a minute before actually giving up. In dev, fall back to the alternate
-// localhost port instead, since that's the actual likely cause there.
+// Allow for Render cold starts. Only reads can be replayed safely; writes
+// get a longer timeout because a response can be lost after they commit.
+// In development, reads may fall back to the alternate localhost address.
 const WAKEUP_RETRY_DELAYS_MS = [3000, 5000, 8000, 10000, 10000, 10000];
 
 async function fetchWithWakeupRetry(path: string, requestOptions: RequestInit): Promise<Response> {
+  const canRetry = ["GET", "HEAD"].includes((requestOptions.method ?? "GET").toUpperCase());
+  const send = (base: string) => fetch(`${base}${path}`, {
+    ...requestOptions,
+    signal: requestOptions.signal ?? AbortSignal.timeout(canRetry ? 25_000 : 90_000),
+  });
   try {
-    return await fetch(`${API_URL}${path}`, requestOptions);
+    return await send(API_URL);
   } catch (firstError) {
+    // A lost response does not mean a write failed. Never replay a submission.
+    if (!canRetry) {
+      throw new Error("The server response was interrupted. Check your orders before submitting again.", { cause: firstError });
+    }
     if (import.meta.env.DEV) {
       try {
-        return await fetch(`${API_FALLBACK_URL}${path}`, requestOptions);
+        return await send(API_FALLBACK_URL);
       } catch (error) {
         throw new Error("Cannot reach the backend. Start FastAPI, then refresh this page.", { cause: error });
       }
@@ -41,7 +48,7 @@ async function fetchWithWakeupRetry(path: string, requestOptions: RequestInit): 
       await new Promise((resolve) => setTimeout(resolve, delay));
 
       try {
-        return await fetch(`${API_URL}${path}`, requestOptions);
+        return await send(API_URL);
       } catch (retryError) {
         lastError = retryError;
       }

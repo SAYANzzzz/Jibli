@@ -1,4 +1,5 @@
 from typing import Annotated
+import os
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile, status
@@ -13,6 +14,7 @@ from .invitations import router as invitations_router
 from .schemas import AdminOrderUpdateIn, CartRequestIn, PreviewRequest, ProfileUpdateIn, QuickOrderPriceIn, QuickPreviewIn
 from .supabase_client import get_supabase_admin
 from .quotes import quote_marker
+from .customer_requests import router as customer_requests_router
 
 settings = get_settings()
 
@@ -23,6 +25,7 @@ app = FastAPI(title="Jibli API")
 
 app.include_router(payments_router)
 app.include_router(invitations_router)
+app.include_router(customer_requests_router)
 
 app.add_middleware(
   CORSMiddleware,
@@ -41,7 +44,8 @@ app.add_middleware(
 
 @app.get("/health")
 def health() -> dict:
-  return {"status": "ok"}
+  revision = os.getenv("RENDER_GIT_COMMIT")
+  return {"status": "ok", **({"revision": revision} if revision else {})}
 
 
 async def read_validated_image(image: UploadFile) -> bytes:
